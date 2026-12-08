@@ -1,6 +1,6 @@
 const COMMANDS = {
   BACK: ['back', 'go back', 'previous', '⬅️'],
-  RESTART: ['restart', 'start over', 'menu', 'main menu'],
+  RESTART: ['restart', 'reset', 'start over', 'start again', 'menu', 'main menu'],
   CANCEL: ['cancel', 'stop', 'exit'],
   PAUSE: ['pause', 'pause profile', 'pause my profile'],
   RESUME: ['resume', 'unpause', 'resume my profile'],

@@ -73,7 +73,7 @@ async function loadOrCreateConversation(channel, externalUserId) {
   return Conversation.findOneAndUpdate(
     { channel, externalUserId },
     { $setOnInsert: { channel, externalUserId, answers: new Map(), history: [] } },
-    { upsert: true, new: true, setDefaultsOnInsert: true }
+    { upsert: true, new: true, setDefaultsOnInsert: true, timestamps: false }
   );
 }
 
@@ -87,6 +87,38 @@ async function loadOrCreateConversation(channel, externalUserId) {
  */
 function reply(text, options, extras) {
   return { text, ...(options ? { options } : {}), ...extras };
+}
+
+// Use inbound activity, not updatedAt: background donor notifications also save conversations.
+const INACTIVITY_TIMEOUT_MS = 60 * 60 * 1000;
+
+function menuReply(conversation, error) {
+  const whatsapp = conversation.channel === 'whatsapp';
+  const prompt = whatsapp ? 'What would you like to do?' : MENU_STEP.prompt();
+  return reply(error ? `${error}\n\n${prompt}` : prompt, MENU_STEP.options,
+    whatsapp ? { optionsStyle: 'list', hideOptionDescriptions: true } : undefined);
+}
+
+function openingReplies(conversation) {
+  if (conversation.channel === 'whatsapp') {
+    return [{ ...menuReply(conversation), text: `${OPENING_MESSAGE}\n\nWhat would you like to do?` }];
+  }
+  return [reply(OPENING_MESSAGE), menuReply(conversation)];
+}
+
+function restartConversation(conversation) {
+  flowEngine.reset(conversation);
+  conversation.currentStepId = 'menu';
+  conversation.pendingAction = null;
+  conversation.pendingPetIds = [];
+  conversation.pendingPhone = null;
+  conversation.pendingPurpose = null;
+  conversation.pendingDonorRequests = [];
+  conversation.pendingDonorAcceptRequestId = null;
+  conversation.pendingUnlimitedConfirmRequestId = null;
+  conversation.pendingListType = null;
+  conversation.pendingListOffset = 0;
+  return openingReplies(conversation);
 }
 
 /**
@@ -120,22 +152,9 @@ async function handleGlobalCommand(command, conversation) {
       return [result.ok ? flowReply(result) : reply(result.message)];
     }
 
-    case 'RESTART': {
-      flowEngine.reset(conversation);
-      conversation.currentStepId = 'menu';
-      return [reply(OPENING_MESSAGE), reply(MENU_STEP.prompt(), MENU_STEP.options)];
-    }
-
-    case 'CANCEL': {
-      flowEngine.reset(conversation);
-      conversation.currentStepId = null;
-      conversation.pendingAction = null;
-      conversation.pendingPetIds = [];
-      conversation.pendingPhone = null;
-      conversation.pendingPurpose = null;
-      conversation.pendingDonorAcceptRequestId = null;
-      return [reply('Okay, cancelled. Send anything to start over. 🐾')];
-    }
+    case 'RESTART':
+    case 'CANCEL':
+      return restartConversation(conversation);
 
     case 'PAUSE': {
       const parent = await accountService.findParent(channel, externalUserId);
@@ -1310,12 +1329,20 @@ async function handle(normalized) {
   }
   if (messageId) conversation.lastMessageId = messageId;
 
+  const lastActivity = conversation.lastInboundAt || conversation.updatedAt || conversation.createdAt;
+  const expired = lastActivity && Date.now() - new Date(lastActivity).getTime() >= INACTIVITY_TIMEOUT_MS;
+  conversation.lastInboundAt = new Date();
+
   const input = { text, payload, location, attachment };
   const command = detectGlobalCommand(text);
 
   let replies;
 
-  if (payload === 'loadMore' && conversation.pendingListType) {
+  if (command === 'RESTART' || command === 'CANCEL') {
+    replies = await handleGlobalCommand(command, conversation);
+  } else if (expired) {
+    replies = restartConversation(conversation);
+  } else if (payload === 'loadMore' && conversation.pendingListType) {
     replies = conversation.pendingListType === 'sentSearches'
       ? await showSearchesPage(conversation, conversation.pendingListOffset)
       : await showRequestsPage(conversation, conversation.pendingListOffset);
@@ -1385,11 +1412,11 @@ async function handle(normalized) {
     }
   } else if (conversation.currentStepId !== 'menu') {
     conversation.currentStepId = 'menu';
-    replies = [reply(OPENING_MESSAGE), reply(MENU_STEP.prompt(), MENU_STEP.options)];
+    replies = openingReplies(conversation);
   } else {
     const result = stepTypes.validators.choice(input, MENU_STEP);
     if (!result.valid) {
-      replies = [reply(`${result.error}\n\n${MENU_STEP.prompt()}`, MENU_STEP.options)];
+      replies = [menuReply(conversation, result.error)];
     } else if (result.value === 'uploadRecords') {
       replies = await startRecordsFlow(conversation, 'upload');
     } else if (result.value === 'viewRecords') {

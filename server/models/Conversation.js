@@ -12,6 +12,7 @@ const conversationSchema = new Schema(
     history: { type: [String], default: [] },
     status: { type: String, enum: ['active', 'completed', 'paused'], default: 'active' },
     consentAcceptedAt: { type: Date },
+    lastInboundAt: { type: Date },
     lastMessageId: { type: String },
     petParent: { type: Schema.Types.ObjectId, ref: 'PetParent' },
     pendingAction: { type: String, default: null },

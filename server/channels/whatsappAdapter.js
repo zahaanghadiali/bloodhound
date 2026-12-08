@@ -97,7 +97,7 @@ function buildOutgoingBody(externalUserId, message) {
             rows: options.slice(0, MAX_LIST_ROWS).map((opt) => ({
               id: String(opt.value),
               title: fitTitle(opt, MAX_ROW_TITLE),
-              ...rowDescription(opt),
+              ...(message.hideOptionDescriptions ? {} : rowDescription(opt)),
             })),
           },
         ],
