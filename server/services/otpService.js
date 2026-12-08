@@ -1,3 +1,4 @@
+const validationText = require('../flowText/validation');
 const crypto = require('crypto');
 const OtpChallenge = require('../models/OtpChallenge');
 const { otp: otpConfig } = require('../config/env');
@@ -89,7 +90,7 @@ async function issueChallenge({ channel, externalUserId, field, target }) {
 async function resend({ channel, externalUserId, field, target }) {
   const existing = await OtpChallenge.findOne({ channel, externalUserId, field });
   if (existing?.lastSentAt && Date.now() - existing.lastSentAt.getTime() < RESEND_COOLDOWN_MS) {
-    return { ok: false, error: 'Please wait a few seconds before requesting another code.' };
+    return { ok: false, error: validationText.resendCooldown };
   }
   const { devCode } = await issueChallenge({ channel, externalUserId, field, target });
   return { ok: true, devCode };
@@ -107,13 +108,13 @@ async function resend({ channel, externalUserId, field, target }) {
 async function verifyCode({ channel, externalUserId, field, code }) {
   const challenge = await OtpChallenge.findOne({ channel, externalUserId, field });
   if (!challenge || challenge.verifiedAt) {
-    return { ok: false, error: 'No code is pending — type "back" to re-enter and try again.' };
+    return { ok: false, error: validationText.noPendingCode };
   }
   if (challenge.expiresAt.getTime() < Date.now()) {
-    return { ok: false, error: 'That code expired. Type "resend" to get a new one.' };
+    return { ok: false, error: validationText.expiredCode };
   }
   if (challenge.attempts >= MAX_ATTEMPTS) {
-    return { ok: false, error: 'Too many incorrect attempts. Type "resend" to get a new code.' };
+    return { ok: false, error: validationText.tooManyAttempts };
   }
 
   const candidateHash = hashCode(code, challenge.salt);
@@ -121,7 +122,7 @@ async function verifyCode({ channel, externalUserId, field, code }) {
     challenge.attempts += 1;
     await challenge.save();
     const remaining = MAX_ATTEMPTS - challenge.attempts;
-    return { ok: false, error: `That code doesn't match. ${remaining} attempt${remaining === 1 ? '' : 's'} left.` };
+    return { ok: false, error: validationText.incorrectCode(remaining) };
   }
 
   challenge.verifiedAt = new Date();

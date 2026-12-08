@@ -1,3 +1,4 @@
+const validationText = require('../flowText/validation');
 const otpService = require('../services/otpService');
 const geoService = require('../services/geoService');
 const { maskPhone, maskEmail } = require('../utils/mask');
@@ -13,8 +14,8 @@ function normalizeText(input) {
 }
 
 const DEFAULT_CONFIRM_OPTIONS = [
-  { value: true, label: '✅ Yes', keywords: ['yes', 'y', 'yep'] },
-  { value: false, label: '❌ No', keywords: ['no', 'n', 'nope'] },
+  { value: true, label: validationText.yesLabel, keywords: ['yes', 'y', 'yep'] },
+  { value: false, label: validationText.noLabel, keywords: ['no', 'n', 'nope'] },
 ];
 
 /**
@@ -54,7 +55,7 @@ const validators = {
   choice(input, step) {
     const match = matchChoice(input, step);
     if (!match) {
-      return { valid: false, error: `Please choose one of: ${step.options.map((o) => o.label).join(', ')}` };
+      return { valid: false, error: validationText.invalidChoice(step) };
     }
     return { valid: true, value: match.value };
   },
@@ -79,7 +80,7 @@ const validators = {
    */
   text(input) {
     const value = normalizeText(input);
-    if (!value) return { valid: false, error: 'Please type a response.' };
+    if (!value) return { valid: false, error: validationText.requiredText };
     return { valid: true, value };
   },
 
@@ -94,7 +95,7 @@ const validators = {
   phone(input) {
     const raw = normalizeText(input).replace(/[\s-]/g, '');
     if (!/^\+?[0-9]{7,15}$/.test(raw)) {
-      return { valid: false, error: 'That doesn’t look like a valid phone number. Please try again.' };
+      return { valid: false, error: validationText.invalidPhone };
     }
     const value = raw.startsWith('+')
       ? raw
@@ -113,7 +114,7 @@ const validators = {
   email(input) {
     const value = normalizeText(input);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
-      return { valid: false, error: 'That doesn’t look like a valid email. Please try again.' };
+      return { valid: false, error: validationText.invalidEmail };
     }
     return { valid: true, value: value.toLowerCase() };
   },
@@ -134,7 +135,7 @@ const validators = {
     if (raw === 'skip' || raw === 'no' || raw === 'no photo') {
       return { valid: true, value: null };
     }
-    return { valid: false, error: 'Please attach a photo, or type "skip" to use a paw icon instead.' };
+    return { valid: false, error: validationText.photoRequired };
   },
 
   /**
@@ -146,7 +147,7 @@ const validators = {
   number(input) {
     const value = parseFloat(normalizeText(input).replace(',', '.'));
     if (Number.isNaN(value) || value <= 0) {
-      return { valid: false, error: 'Please enter a positive number.' };
+      return { valid: false, error: validationText.positiveNumberRequired };
     }
     return { valid: true, value };
   },
@@ -161,10 +162,10 @@ const validators = {
     const raw = normalizeText(input);
     const parsed = new Date(raw);
     if (Number.isNaN(parsed.getTime())) {
-      return { valid: false, error: 'Please enter a date like 15/03/2022 or 2022-03-15.' };
+      return { valid: false, error: validationText.invalidDate };
     }
     if (parsed.getTime() > Date.now()) {
-      return { valid: false, error: 'That date is in the future — please double check.' };
+      return { valid: false, error: validationText.futureDate };
     }
     return { valid: true, value: parsed };
   },
@@ -195,13 +196,13 @@ const validators = {
         target,
       });
       if (!result.ok) return { valid: false, error: result.error };
-      const hint = result.devCode ? ` 🧪 Dev mode — your code is ${result.devCode}` : '';
-      return { valid: false, error: `Sent a new code to ${mask(target)}.${hint}` };
+      const hint = result.devCode ? validationText.devCodeHint(result) : '';
+      return { valid: false, error: validationText.codeResent(mask, target, hint) };
     }
 
     const code = normalizeText(input).replace(/\s/g, '');
     if (!/^\d{4,8}$/.test(code)) {
-      return { valid: false, error: 'Please enter the numeric code we sent you, or type "resend".' };
+      return { valid: false, error: validationText.invalidCode };
     }
 
     const result = await otpService.verifyCode({
@@ -243,12 +244,12 @@ const validators = {
     if (step?.requireCoordinates) {
       return {
         valid: false,
-        error: 'Please share your location, or pick your city from the list below, so nearby matches can find you.',
+        error: validationText.coordinatesRequired,
       };
     }
     const text = normalizeText(input);
     if (!text) {
-      return { valid: false, error: 'Please share your location or type your city/area.' };
+      return { valid: false, error: validationText.locationRequired };
     }
     return { valid: true, value: { type: 'text', text } };
   },

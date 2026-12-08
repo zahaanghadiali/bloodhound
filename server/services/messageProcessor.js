@@ -1,3 +1,7 @@
+const sharedText = require('../flowText/shared');
+const medicalRecordsText = require('../flowText/medicalRecords');
+const donorRequestsText = require('../flowText/donorRequests');
+const registerDonorText = require('../flowText/registerDonor');
 const mongoose = require('mongoose');
 const Conversation = require('../models/Conversation');
 const PetParent = require('../models/PetParent');
@@ -16,29 +20,26 @@ const { maskPhone } = require('../utils/mask');
 const { records: recordsConfig, trustWebSessionPhone } = require('../config/env');
 
 const OPENING_MESSAGE =
-  'Hey, we’re Bloodhound 🐾\n' +
-  'We help you find blood donors for your pets\n' +
-  '(Can’t help you find those lost keys though)\n\n' +
-  'One quick thing before we begin: by continuing, you agree to our Terms of Use & Privacy Policy.';
+  sharedText.openingMessage;
 
 const MENU_STEP = {
   id: 'menu',
   type: 'choice',
   options: [
-    { value: 'findDonor', label: '🐶 Find a pet blood donor', shortLabel: '🐶 Find a donor', keywords: ['find', 'donor', 'search', 'need'] },
-    { value: 'registerDonor', label: '❤️ Register your pet as a blood donor', shortLabel: '❤️ Register as donor', keywords: ['register', 'donate', 'sign up'] },
-    { value: 'uploadRecords', label: '📎 Upload medical records', shortLabel: '📎 Upload records', keywords: ['upload', 'add file', 'add document'] },
-    { value: 'viewRecords', label: '📂 View medical records', keywords: ['view', 'see', 'show', 'list', 'record', 'file', 'document', 'medical'] },
-    { value: 'mySearches', label: '🔍 My searches', keywords: ['my searches', 'my search', 'search status'] },
-    { value: 'myRequests', label: '📨 My requests', keywords: ['my requests', 'view requests'] },
+    { value: 'findDonor', label: sharedText.findDonorLabel, shortLabel: sharedText.findDonorShortLabel, keywords: ['find', 'donor', 'search', 'need'] },
+    { value: 'registerDonor', label: sharedText.registerDonorLabel, shortLabel: sharedText.registerDonorShortLabel, keywords: ['register', 'donate', 'sign up'] },
+    { value: 'uploadRecords', label: sharedText.uploadRecordsLabel, shortLabel: sharedText.uploadRecordsShortLabel, keywords: ['upload', 'add file', 'add document'] },
+    { value: 'viewRecords', label: sharedText.viewRecordsLabel, keywords: ['view', 'see', 'show', 'list', 'record', 'file', 'document', 'medical'] },
+    { value: 'mySearches', label: sharedText.mySearchesLabel, keywords: ['my searches', 'my search', 'search status'] },
+    { value: 'myRequests', label: sharedText.myRequestsLabel, keywords: ['my requests', 'view requests'] },
   ],
   prompt: () =>
-    'What would you like to do?\n🐶 Find a pet blood donor\n❤️ Register your pet as a blood donor\n📎 Upload medical records\n📂 View medical records\n🔍 My searches\n📨 My requests',
+    sharedText.menuPrompt,
 };
 
 const UPLOAD_CONFIRM_OPTIONS = [
-  { value: true, label: 'Yes please' },
-  { value: false, label: 'Not now' },
+  { value: true, label: medicalRecordsText.confirmUploadLabel },
+  { value: false, label: medicalRecordsText.declineUploadLabel },
 ];
 
 const ACCEPTED_UPLOAD_TYPES = [
@@ -52,15 +53,7 @@ const ACCEPTED_UPLOAD_TYPES = [
 ];
 
 const HELP_MESSAGE =
-  'You can say:\n' +
-  '• "back" — redo the last answer\n' +
-  '• "restart" — go back to the main menu\n' +
-  '• "cancel" — stop what you’re doing\n' +
-  '• "pause" / "resume" — toggle your pet’s donor visibility (pick which pet, if you have more than one)\n' +
-  '• "delete" — remove your donor profile\n' +
-  '• "stop searching" — end an in-progress donor search\n' +
-  '• "my requests" — see donor requests you\'ve been asked about\n' +
-  '• "my searches" — check the status of searches you\'ve started';
+  sharedText.helpMessage;
 
 /**
  * Gets the conversation for a channel identity, creating it atomically with an
@@ -94,14 +87,14 @@ const INACTIVITY_TIMEOUT_MS = 60 * 60 * 1000;
 
 function menuReply(conversation, error) {
   const whatsapp = conversation.channel === 'whatsapp';
-  const prompt = whatsapp ? 'What would you like to do?' : MENU_STEP.prompt();
+  const prompt = whatsapp ? sharedText.menuQuestion : MENU_STEP.prompt();
   return reply(error ? `${error}\n\n${prompt}` : prompt, MENU_STEP.options,
     whatsapp ? { optionsStyle: 'list', hideOptionDescriptions: true } : undefined);
 }
 
 function openingReplies(conversation) {
   if (conversation.channel === 'whatsapp') {
-    return [{ ...menuReply(conversation), text: `${OPENING_MESSAGE}\n\nWhat would you like to do?` }];
+    return [{ ...menuReply(conversation), text: sharedText.whatsappOpening(OPENING_MESSAGE) }];
   }
   return [reply(OPENING_MESSAGE), menuReply(conversation)];
 }
@@ -159,28 +152,28 @@ async function handleGlobalCommand(command, conversation) {
     case 'PAUSE': {
       const parent = await accountService.findParent(channel, externalUserId);
       if (!parent) {
-        return [reply("We couldn't find a donor profile for you yet.")];
+        return [reply(sharedText.donorProfileNotFound)];
       }
       const pets = await Pet.find({ owner: parent._id, donorStatus: { $ne: 'deleted' } }).sort({ createdAt: 1 });
       if (pets.length === 0) {
-        return [reply("We couldn't find a donor profile for you yet.")];
+        return [reply(sharedText.donorProfileNotFound)];
       }
       if (pets.length === 1) {
         await Pet.updateOne({ _id: pets[0]._id }, { donorStatus: 'paused' });
         return [
           reply(
-            `Done — ${pets[0].name || 'your pet'}'s donor profile is paused and hidden from search. Send "resume" any time to turn it back on.`
+            sharedText.profilePaused(pets)
           ),
         ];
       }
       conversation.pendingAction = 'pauseSelect';
       conversation.pendingPetIds = pets.map((p) => p._id);
       const petList = pets
-        .map((p, i) => `${i + 1}. ${p.name || 'Unnamed'} ${p.species === 'dog' ? '🐶' : '🐱'} — currently ${p.donorStatus}`)
+        .map((p, i) => sharedText.pausePetRow(i, p))
         .join('\n');
       return [
         reply(
-          `You've got a few pets registered. Which ones should we pause?\n${petList}\n\nReply with numbers (e.g. "1,3"), or "all". Type "cancel" to back out.`
+          sharedText.pauseSelectionPrompt(petList)
         ),
       ];
     }
@@ -190,8 +183,8 @@ async function handleGlobalCommand(command, conversation) {
       return [
         reply(
           result.ok
-            ? 'Welcome back! Your donor profile is active again. 🐾'
-            : "We couldn't find a donor profile for you yet."
+            ? sharedText.profileResumed
+            : sharedText.donorProfileNotFound
         ),
       ];
     }
@@ -201,8 +194,8 @@ async function handleGlobalCommand(command, conversation) {
       return [
         reply(
           result.ok
-            ? "Your donor profile has been deleted and won't show up in searches. Sorry to see you go. 🐾"
-            : "We couldn't find a donor profile for you yet."
+            ? sharedText.profileDeleted
+            : sharedText.donorProfileNotFound
         ),
       ];
     }
@@ -211,11 +204,11 @@ async function handleGlobalCommand(command, conversation) {
       const parent = await accountService.findParent(channel, externalUserId);
       const request = parent && (await donorRequestService.findActiveForSearcher(parent._id));
       if (!request) {
-        return [reply("You don't have a donor search running right now.")];
+        return [reply(sharedText.noActiveSearch)];
       }
       await donorRequestService.stopRequest(request);
       conversation.pendingUnlimitedConfirmRequestId = null;
-      return [reply('Search stopped. Say "find a pet blood donor" any time to start a new one. 🐾')];
+      return [reply(sharedText.searchStopped)];
     }
 
     case 'MY_REQUESTS':
@@ -225,7 +218,7 @@ async function handleGlobalCommand(command, conversation) {
       return showSearchesPage(conversation, 0);
 
     default:
-      return [reply("Sorry, I didn't catch that.")];
+      return [reply(sharedText.unrecognisedInput)];
   }
 }
 
@@ -316,7 +309,7 @@ async function resolvePauseSelection(conversation, text) {
   if (raw === 'cancel' || raw === 'stop' || raw === 'exit') {
     conversation.pendingAction = null;
     conversation.pendingPetIds = [];
-    return [reply('Okay, cancelled.')];
+    return [reply(sharedText.cancelled)];
   }
 
   const pets = await Pet.find({ _id: { $in: petIds } });
@@ -332,14 +325,14 @@ async function resolvePauseSelection(conversation, text) {
   }
 
   if (selected.length === 0) {
-    return [reply('Please reply with numbers from the list (e.g. "1,3"), or "all". Type "cancel" to back out.')];
+    return [reply(sharedText.invalidPauseSelection)];
   }
 
   await Pet.updateMany({ _id: { $in: selected.map((p) => p._id) } }, { donorStatus: 'paused' });
   conversation.pendingAction = null;
   conversation.pendingPetIds = [];
-  const names = selected.map((p) => p.name || 'Unnamed').join(', ');
-  return [reply(`Done — paused: ${names}. Send "resume" any time to turn them back on.`)];
+  const names = selected.map((p) => p.name || sharedText.unnamedPet).join(', ');
+  return [reply(sharedText.profilesPaused(names))];
 }
 
 /**
@@ -392,7 +385,7 @@ async function startRecordsFlow(conversation, purpose) {
   if (conversation.channel === 'whatsapp') {
     const parents = await findParentsByWhatsAppNumber(conversation.externalUserId);
     if (parents.length === 0) {
-      return [reply("We couldn't find a donor profile linked to this WhatsApp number. Register your pet first, then come back.")];
+      return [reply(medicalRecordsText.whatsappProfileNotFound)];
     }
     return startPetSelection(conversation, parents, purpose);
   }
@@ -407,7 +400,7 @@ async function startRecordsFlow(conversation, purpose) {
   conversation.pendingAction = 'recordsPhone';
   conversation.pendingPurpose = purpose;
   conversation.pendingPetIds = [];
-  return [reply("What's the phone number on your Bloodhound profile (with country code, e.g. +91 98765 43210)? 📞")];
+  return [reply(medicalRecordsText.phonePrompt)];
 }
 
 /**
@@ -421,24 +414,24 @@ async function startRecordsFlow(conversation, purpose) {
 async function resolveRecordsPhone(conversation, input) {
   const result = stepTypes.validators.phone(input);
   if (!result.valid) {
-    return [reply(`${result.error}\n\nWhat's the phone number on your Bloodhound profile (with country code, e.g. +91 98765 43210)? 📞`)];
+    return [reply(medicalRecordsText.phoneErrorPrompt(result))];
   }
 
   const parents = await findParentsByPhone(result.value);
   if (parents.length === 0) {
     conversation.pendingAction = null;
     conversation.pendingPurpose = null;
-    return [reply("We couldn't find a donor profile with that phone number. Register your pet first, then come back.")];
+    return [reply(medicalRecordsText.phoneProfileNotFound)];
   }
 
   conversation.pendingPhone = result.value;
   conversation.pendingAction = 'recordsOtp';
   const { channel, externalUserId } = conversation;
   const { devCode } = await otpService.issueChallenge({ channel, externalUserId, field: 'phone', target: result.value });
-  const hint = devCode ? ` 🧪 Dev mode — your code is ${devCode}` : '';
+  const hint = devCode ? medicalRecordsText.devCodeHint(devCode) : '';
   return [
     reply(
-      `We just texted a 6-digit code to ${maskPhone(result.value)}.${hint}\n\nEnter the code below, or type "resend" if it doesn't arrive.`
+      medicalRecordsText.phoneCodeSent(maskPhone, result, hint)
     ),
   ];
 }
@@ -458,18 +451,18 @@ async function resolveRecordsOtp(conversation, input) {
   if (raw === 'resend' || raw === 'resend code') {
     const result = await otpService.resend({ channel, externalUserId, field: 'phone', target: conversation.pendingPhone });
     if (!result.ok) return [reply(result.error)];
-    const hint = result.devCode ? ` 🧪 Dev mode — your code is ${result.devCode}` : '';
-    return [reply(`Sent a new code to ${maskPhone(conversation.pendingPhone)}.${hint}`)];
+    const hint = result.devCode ? medicalRecordsText.resentDevCodeHint(result) : '';
+    return [reply(medicalRecordsText.codeResent(maskPhone, conversation, hint))];
   }
 
   const code = (input.text || '').trim().replace(/\s/g, '');
   if (!/^\d{4,8}$/.test(code)) {
-    return [reply('Please enter the numeric code we sent you, or type "resend".')];
+    return [reply(medicalRecordsText.invalidCode)];
   }
 
   const result = await otpService.verifyCode({ channel, externalUserId, field: 'phone', code });
   if (!result.ok) {
-    return [reply(`${result.error}\n\nEnter the code below, or type "resend" if it doesn't arrive.`)];
+    return [reply(medicalRecordsText.otpErrorPrompt(result))];
   }
 
   const parents = await findParentsByPhone(conversation.pendingPhone);
@@ -480,7 +473,7 @@ async function resolveRecordsOtp(conversation, input) {
   if (parents.length === 0) {
     conversation.pendingAction = null;
     conversation.pendingPurpose = null;
-    return [reply("That profile isn't there anymore — please try again.")];
+    return [reply(medicalRecordsText.profileRemoved)];
   }
 
   conversation.verifiedPhone = verifiedPhone;
@@ -502,7 +495,7 @@ async function startPetSelection(conversation, parents, purpose) {
   if (pets.length === 0) {
     conversation.pendingAction = null;
     conversation.pendingPurpose = null;
-    return [reply("We couldn't find a pet on that profile yet.")];
+    return [reply(medicalRecordsText.noPets)];
   }
 
   if (pets.length === 1) {
@@ -531,16 +524,16 @@ const MAX_LIST_ROWS = 10;
  * @return {Object} The reply message.
  */
 function petSelectionPrompt(pets, purpose, prefix) {
-  const verb = purpose === 'upload' ? 'are these files for' : 'would you like to see';
+  const verb = purpose === 'upload' ? medicalRecordsText.petUploadVerb : medicalRecordsText.petViewVerb;
   const options = pets.map((p) => ({
     value: `${PET_OPTION_PREFIX}${p._id}`,
-    label: `${p.species === 'dog' ? '🐶' : '🐱'} ${p.name || 'Unnamed'}`,
+    label: medicalRecordsText.petLabel(p),
   }));
   const numbered = pets.length > MAX_LIST_ROWS
-    ? `\n${pets.map((p, i) => `${i + 1}. ${p.name || 'Unnamed'}`).join('\n')}\n\nPick one below or reply with a number.`
+    ? medicalRecordsText.numberedPetList(pets)
     : '';
-  const text = `${prefix ? `${prefix}\n\n` : ''}Which pet ${verb}?${numbered}\n\nType "cancel" to back out.`;
-  return reply(text, options, { listButton: 'View Pets' });
+  const text = medicalRecordsText.petSelectionPrompt(prefix, verb, numbered);
+  return reply(text, options, { listButton: medicalRecordsText.petListButton });
 }
 
 /**
@@ -568,7 +561,7 @@ function matchPendingPetId(conversation, input) {
  */
 async function repromptPetSelection(conversation, purpose) {
   const pets = await Pet.find({ _id: { $in: conversation.pendingPetIds || [] } }).sort({ createdAt: 1 });
-  return [petSelectionPrompt(pets, purpose, "Sorry, I didn't catch which pet.")];
+  return [petSelectionPrompt(pets, purpose, medicalRecordsText.invalidPetSelection)];
 }
 
 /**
@@ -582,7 +575,7 @@ function beginUpload(conversation, pet) {
   conversation.pendingPetIds = [pet._id];
   conversation.pendingPurpose = null;
   return [
-    reply(`I can add files to ${pet.name || 'your pet'}'s medical records.\nWant me to go ahead?`, UPLOAD_CONFIRM_OPTIONS),
+    reply(medicalRecordsText.uploadConfirmation(pet), UPLOAD_CONFIRM_OPTIONS),
   ];
 }
 
@@ -610,7 +603,7 @@ async function resolveUploadPetSelection(conversation, input) {
   if (raw === 'cancel' || raw === 'stop' || raw === 'exit') {
     conversation.pendingAction = null;
     conversation.pendingPetIds = [];
-    return [reply('Okay, cancelled.')];
+    return [reply(medicalRecordsText.cancelled)];
   }
 
   const petId = matchPendingPetId(conversation, input);
@@ -622,7 +615,7 @@ async function resolveUploadPetSelection(conversation, input) {
   if (!pet) {
     conversation.pendingAction = null;
     conversation.pendingPetIds = [];
-    return [reply("Couldn't find that pet.")];
+    return [reply(medicalRecordsText.petNotFound)];
   }
   return beginUpload(conversation, pet);
 }
@@ -636,15 +629,15 @@ async function resolveUploadPetSelection(conversation, input) {
 async function resolveUploadConfirm(conversation, input) {
   const result = stepTypes.validators.confirm(input, {});
   if (!result.valid) {
-    return [reply('Want me to add files to their medical records?', UPLOAD_CONFIRM_OPTIONS)];
+    return [reply(medicalRecordsText.retryUploadConfirmation, UPLOAD_CONFIRM_OPTIONS)];
   }
   if (!result.value) {
     conversation.pendingAction = null;
     conversation.pendingPetIds = [];
-    return [reply('No problem — send "upload medical records" any time.')];
+    return [reply(medicalRecordsText.uploadDeclined)];
   }
   conversation.pendingAction = 'uploadRecordsFile';
-  return [reply('Great — attach a file (PDF, DOCX, JPG or PNG). Send as many as you like, then type "done".')];
+  return [reply(medicalRecordsText.uploadPrompt)];
 }
 
 /**
@@ -661,33 +654,33 @@ async function resolveUploadFile(conversation, input) {
   if (raw === 'done' || raw === 'finish' || raw === 'stop') {
     conversation.pendingAction = null;
     conversation.pendingPetIds = [];
-    return [reply('All set — those files are now on their profile. 🐾')];
+    return [reply(medicalRecordsText.uploadComplete)];
   }
   if (raw === 'cancel') {
     conversation.pendingAction = null;
     conversation.pendingPetIds = [];
-    return [reply('Okay, cancelled.')];
+    return [reply(medicalRecordsText.cancelled)];
   }
 
   const attachment = input.attachment;
   if (!attachment || !attachment.dataUrl || !ACCEPTED_UPLOAD_TYPES.includes(attachment.mimeType)) {
-    return [reply('Please attach a file (PDF, DOCX, JPG or PNG), or type "done" when finished.')];
+    return [reply(medicalRecordsText.attachmentRequired)];
   }
 
   const petId = (conversation.pendingPetIds || [])[0];
   if (!petId) {
     conversation.pendingAction = null;
-    return [reply('Something went wrong — let\'s start over. Send "upload medical records" to try again.')];
+    return [reply(medicalRecordsText.uploadFailed)];
   }
 
   const pet = await Pet.findById(petId).select('owner');
   if (!pet) {
     conversation.pendingAction = null;
     conversation.pendingPetIds = [];
-    return [reply("Couldn't find that pet.")];
+    return [reply(medicalRecordsText.petNotFound)];
   }
 
-  const filename = attachment.filename || 'Uploaded file';
+  const filename = attachment.filename || medicalRecordsText.defaultFilename;
   const stored = await storeDocument({ petId, category: 'documents', filename, mimeType: attachment.mimeType, dataUrl: attachment.dataUrl });
 
   await PetDocument.create({
@@ -700,7 +693,7 @@ async function resolveUploadFile(conversation, input) {
     sizeBytes: attachment.sizeBytes,
     status: 'pending',
   });
-  return [reply(`Added ${filename}. ✅ Attach another file, or type "done" when finished.`)];
+  return [reply(medicalRecordsText.fileAdded(filename))];
 }
 
 /**
@@ -712,16 +705,16 @@ async function resolveUploadFile(conversation, input) {
  */
 async function documentsListReply(pet, offset) {
   const docs = await listPetDocuments(pet._id);
-  const name = pet.name || 'This pet';
+  const name = pet.name || medicalRecordsText.unnamedPet;
   if (docs.length === 0) {
-    return reply(`${name} has no medical records on file yet. Send "upload medical records" to add some.`);
+    return reply(medicalRecordsText.noDocuments(name));
   }
 
   const start = offset >= 0 && offset < docs.length ? offset : 0;
   const fitsOnePage = docs.length - start <= MAX_LIST_ROWS;
   const page = docs.slice(start, start + (fitsOnePage ? MAX_LIST_ROWS : MAX_LIST_ROWS - 1));
   const options = page.map((d) => {
-    const statusLabel = d.status === 'verified' ? '✅ Verified' : '🕓 Pending review';
+    const statusLabel = d.status === 'verified' ? medicalRecordsText.verifiedLabel : medicalRecordsText.pendingReviewLabel;
     const date = d.uploadedAt ? new Date(d.uploadedAt).toLocaleDateString() : null;
     return {
       value: `${VIEW_DOC_PREFIX}${pet._id}:${d._id}`,
@@ -734,15 +727,15 @@ async function documentsListReply(pet, offset) {
   if (next < docs.length) {
     options.push({
       value: `${VIEW_DOCS_PAGE_PREFIX}${pet._id}:${next}`,
-      label: '➡️ More files',
-      description: `${docs.length - next} more`,
+      label: medicalRecordsText.moreFilesLabel,
+      description: medicalRecordsText.moreFilesDescription(docs, next),
     });
   }
 
-  const range = page.length < docs.length ? ` — showing ${start + 1}–${next}` : '';
-  return reply(`${name}'s medical records (${docs.length})${range}.\nPick a file to open it.`, options, {
+  const range = page.length < docs.length ? medicalRecordsText.pageRange(start, next) : '';
+  return reply(medicalRecordsText.documentsPrompt(name, docs, range), options, {
     optionsStyle: 'list',
-    listButton: 'View Files',
+    listButton: medicalRecordsText.filesListButton,
   });
 }
 
@@ -769,7 +762,7 @@ async function findOwnedPet(conversation, petId) {
   return Pet.findOne({ _id: petId, owner: { $in: parents.map((p) => p._id) }, donorStatus: { $ne: 'deleted' } });
 }
 
-const RECORDS_EXPIRED_MESSAGE = 'That list is out of date — send "view medical records" to see the latest.';
+const RECORDS_EXPIRED_MESSAGE = medicalRecordsText.expiredList;
 
 /**
  * Shows another page of a pet's files, from the list's "More files" row.
@@ -801,10 +794,10 @@ async function openDocument(conversation, payload) {
   const url = await resolveDocumentUrl(doc);
   const isLink = /^https?:\/\//.test(url || '');
   if (!url || (!isLink && conversation.channel !== 'mock')) {
-    return [reply(`${doc.filename} can't be opened in this chat — you can view it from your pet's files on the Bloodhound website.`)];
+    return [reply(medicalRecordsText.documentUnavailable(doc))];
   }
 
-  return [reply(`📄 ${doc.filename}`, undefined, { media: { url, filename: doc.filename, mimeType: doc.mimeType } })];
+  return [reply(medicalRecordsText.documentCaption(doc), undefined, { media: { url, filename: doc.filename, mimeType: doc.mimeType } })];
 }
 
 /**
@@ -819,7 +812,7 @@ async function resolveViewPetSelection(conversation, input) {
   if (raw === 'cancel' || raw === 'stop' || raw === 'exit') {
     conversation.pendingAction = null;
     conversation.pendingPetIds = [];
-    return [reply('Okay, cancelled.')];
+    return [reply(medicalRecordsText.cancelled)];
   }
 
   const petId = matchPendingPetId(conversation, input);
@@ -831,7 +824,7 @@ async function resolveViewPetSelection(conversation, input) {
   if (!pet) {
     conversation.pendingAction = null;
     conversation.pendingPetIds = [];
-    return [reply("Couldn't find that pet.")];
+    return [reply(medicalRecordsText.petNotFound)];
   }
   return finishView(conversation, pet);
 }
@@ -909,7 +902,7 @@ async function flowStartOptions(conversation, flowId) {
 
   seed.myPets = pets.map((p) => ({
     id: String(p._id),
-    name: p.name || 'Unnamed',
+    name: p.name || sharedText.unnamedPet,
     species: p.species,
     location: savedLocationAnswer(p),
   }));
@@ -986,7 +979,7 @@ async function startDonorRequest(conversation, answers) {
 
   const existing = await donorRequestService.findActiveForSearcher(parent._id);
   if (existing) {
-    return 'You already have a search in progress. Say "stop searching" to cancel it before starting a new one.';
+    return donorRequestsText.existingSearch;
   }
 
   const locationAnswer = answers.location;
@@ -1016,7 +1009,7 @@ async function startDonorRequest(conversation, answers) {
  */
 function withNextPendingAsk(conversation, replies) {
   if (conversation.pendingDonorRequests.length > 0 && conversation.pendingAction !== 'donorAcceptPetSelect') {
-    replies.push(reply('You have another request waiting — can you help?', donorRequestService.DONOR_RESPONSE_OPTIONS));
+    replies.push(reply(donorRequestsText.pendingRequestPrompt, donorRequestService.DONOR_RESPONSE_OPTIONS));
   }
   return replies;
 }
@@ -1031,9 +1024,9 @@ function withNextPendingAsk(conversation, replies) {
 function donorPetPrompt(pets, prefix) {
   const options = pets.map((p) => ({
     value: `${PET_OPTION_PREFIX}${p._id}`,
-    label: `${p.species === 'dog' ? '🐶' : '🐱'} ${p.name || 'Unnamed'}`,
+    label: donorRequestsText.petLabel(p),
   }));
-  return reply(`${prefix ? `${prefix}\n\n` : ''}Which pet will be donating?\n\nType "cancel" to back out.`, options, { listButton: 'View Pets' });
+  return reply(donorRequestsText.petSelectionPrompt(prefix), options, { listButton: donorRequestsText.petListButton });
 }
 
 /**
@@ -1050,7 +1043,7 @@ function donorPetPrompt(pets, prefix) {
 async function respondToDonorRequestId(conversation, parent, requestId, accepted) {
   const request = await DonorRequest.findById(requestId);
   if (!request || request.phase === 'stopped' || request.phase === 'expired') {
-    return [reply("That request isn't active anymore — thanks anyway! 🐾")];
+    return [reply(donorRequestsText.inactiveRequest)];
   }
 
   await donorRequestService.clearPendingAsk(parent._id, requestId);
@@ -1060,16 +1053,16 @@ async function respondToDonorRequestId(conversation, parent, requestId, accepted
 
   if (!accepted) {
     await donorRequestService.recordDonorResponse(request, parent._id, { accepted: false });
-    return [reply('No worries — thanks for letting us know.')];
+    return [reply(donorRequestsText.declinedResponse)];
   }
 
   const eligiblePets = await donorRequestService.getEligiblePets(parent._id, request.species);
   if (eligiblePets.length === 0) {
-    return [reply("Looks like you don't have an eligible pet for this one right now.")];
+    return [reply(donorRequestsText.noEligiblePets)];
   }
   if (eligiblePets.length === 1) {
     await donorRequestService.recordDonorResponse(request, parent._id, { accepted: true, petId: eligiblePets[0]._id });
-    return [reply(`Thank you 🐾 We've shared ${eligiblePets[0].name || 'your pet'}'s details with the searcher — they'll reach out directly.`)];
+    return [reply(donorRequestsText.singlePetAccepted(eligiblePets))];
   }
 
   conversation.pendingAction = 'donorAcceptPetSelect';
@@ -1089,7 +1082,7 @@ async function respondToDonorRequestId(conversation, parent, requestId, accepted
 async function resolveDonorRequestResponse(conversation, input) {
   const result = stepTypes.validators.confirm(input, { optionsOverride: donorRequestService.DONOR_RESPONSE_OPTIONS });
   if (!result.valid) {
-    return [reply('Can you help? Please tap a button below.', donorRequestService.DONOR_RESPONSE_OPTIONS)];
+    return [reply(donorRequestsText.responsePrompt, donorRequestService.DONOR_RESPONSE_OPTIONS)];
   }
 
   const [head, ...rest] = conversation.pendingDonorRequests;
@@ -1097,7 +1090,7 @@ async function resolveDonorRequestResponse(conversation, input) {
 
   const parent = await accountService.findParent(conversation.channel, conversation.externalUserId);
   if (!parent) {
-    return withNextPendingAsk(conversation, [reply("That request isn't active anymore — thanks anyway! 🐾")]);
+    return withNextPendingAsk(conversation, [reply(donorRequestsText.inactiveRequest)]);
   }
 
   const replies = await respondToDonorRequestId(conversation, parent, head.requestId, result.value);
@@ -1114,26 +1107,26 @@ async function resolveDonorRequestResponse(conversation, input) {
 async function stopSearchById(conversation, parent, requestId) {
   const request = await DonorRequest.findById(requestId);
   if (!request || String(request.searcher) !== String(parent._id)) {
-    return [reply("Couldn't find that search.")];
+    return [reply(donorRequestsText.searchNotFound)];
   }
   if (request.phase === 'stopped' || request.phase === 'expired') {
-    return [reply('That search is already closed.')];
+    return [reply(donorRequestsText.searchAlreadyClosed)];
   }
   await donorRequestService.stopRequest(request);
   if (String(conversation.pendingUnlimitedConfirmRequestId) === String(requestId)) {
     conversation.pendingUnlimitedConfirmRequestId = null;
   }
-  return [reply('Search stopped. 🐾')];
+  return [reply(donorRequestsText.searchStopped)];
 }
 
 const LIST_PAGE_SIZE = 2;
 
 const SEARCH_PHASE_LABEL = {
-  active: '🔍 Searching',
-  awaiting_unlimited_confirmation: '🕓 Awaiting your input',
-  unlimited: '🔍 Searching (unlimited)',
-  stopped: '🛑 Stopped',
-  expired: '⌛ Expired (no response)',
+  active: donorRequestsText.searchingLabel,
+  awaiting_unlimited_confirmation: donorRequestsText.awaitingConfirmationLabel,
+  unlimited: donorRequestsText.unlimitedSearchLabel,
+  stopped: donorRequestsText.stoppedLabel,
+  expired: donorRequestsText.expiredLabel,
 };
 
 /**
@@ -1143,22 +1136,22 @@ const SEARCH_PHASE_LABEL = {
  * @return {Object} The reply message.
  */
 function formatSearchItem(r) {
-  const area = r.searchMode === 'text' ? `in ${r.locationText || 'your area'}` : `near ${r.locationText || 'your area'}`;
-  const radiusPart = r.searchMode === 'text' ? '' : ` (${r.currentRadiusKm}/${r.maxRadiusKm}km)`;
-  const header = `${r.species === 'dog' ? '🐶' : '🐱'} ${area}${radiusPart}`;
+  const area = r.searchMode === 'text' ? donorRequestsText.textSearchArea(r) : donorRequestsText.radiusSearchArea(r);
+  const radiusPart = r.searchMode === 'text' ? '' : donorRequestsText.radiusSummary(r);
+  const header = `${r.species === 'dog' ? donorRequestsText.dogEmoji : donorRequestsText.catEmoji} ${area}${radiusPart}`;
   const acceptedLines = r.accepted
-    .map((a) => `   ✅ ${a.pet?.name || 'Pet'} ${a.pet?.species === 'dog' ? '🐶' : '🐱'} — 👤 ${a.owner?.name || 'Unknown'} 📞 ${a.owner?.phone || 'N/A'}`)
+    .map((a) => donorRequestsText.acceptedDonorRow(a))
     .join('\n');
   const text = [header, SEARCH_PHASE_LABEL[r.phase] || r.phase, acceptedLines].filter(Boolean).join('\n');
   const isOpen = r.phase !== 'stopped' && r.phase !== 'expired';
-  return reply(text, isOpen ? [{ value: `stopSearch:${r._id}`, label: '🛑 Stop this search' }] : undefined);
+  return reply(text, isOpen ? [{ value: `stopSearch:${r._id}`, label: donorRequestsText.stopSearchLabel }] : undefined);
 }
 
 const REQUEST_STATUS_LABEL = {
-  pending: '🕓 Pending',
-  accepted: '✅ Accepted',
-  declined: '🙅 Declined',
-  expired: '⌛ Expired (no response)',
+  pending: donorRequestsText.pendingLabel,
+  accepted: donorRequestsText.acceptedLabel,
+  declined: donorRequestsText.declinedLabel,
+  expired: donorRequestsText.expiredLabel,
 };
 
 /**
@@ -1168,14 +1161,14 @@ const REQUEST_STATUS_LABEL = {
  * @return {Object} The reply message.
  */
 function formatRequestItem(r) {
-  const header = `${r.species === 'dog' ? '🐶' : '🐱'} donor request near ${r.locationText || 'nearby'}`;
-  const petPart = r.myPet ? ` — ${r.myPet.name || 'your pet'}` : '';
-  const contactLine = `👤 ${r.searcher?.name || 'Unknown'}  📞 ${r.searcher?.phone || 'N/A'}`;
+  const header = donorRequestsText.requestHeader(r);
+  const petPart = r.myPet ? ` — ${r.myPet.name || donorRequestsText.unnamedPet}` : '';
+  const contactLine = donorRequestsText.searcherContact(r);
   const text = `${header}\n${REQUEST_STATUS_LABEL[r.myStatus] || r.myStatus}${petPart}\n${contactLine}`;
   const options = r.myStatus === 'pending'
     ? [
-        { value: `acceptRequest:${r._id}`, label: '✅ I can help' },
-        { value: `declineRequest:${r._id}`, label: '🙅 Not this time' },
+        { value: `acceptRequest:${r._id}`, label: donorRequestsText.acceptLabel },
+        { value: `declineRequest:${r._id}`, label: donorRequestsText.declineLabel },
       ]
     : undefined;
   return reply(text, options);
@@ -1191,16 +1184,16 @@ function formatRequestItem(r) {
 async function showSearchesPage(conversation, offset) {
   const parent = await accountService.findParent(conversation.channel, conversation.externalUserId);
   const list = parent ? await donorRequestService.listSentForSearcher(parent._id) : [];
-  if (list.length === 0) return [reply("You haven't started any donor searches yet.")];
+  if (list.length === 0) return [reply(donorRequestsText.noSearches)];
 
   const page = list.slice(offset, offset + LIST_PAGE_SIZE);
   const replies = page.map(formatSearchItem);
-  if (offset === 0) replies.unshift(reply(`Your donor searches (${list.length}):`));
+  if (offset === 0) replies.unshift(reply(donorRequestsText.searchesHeading(list)));
 
   if (offset + LIST_PAGE_SIZE < list.length) {
     conversation.pendingListType = 'sentSearches';
     conversation.pendingListOffset = offset + LIST_PAGE_SIZE;
-    replies.push(reply('Want to see more?', [{ value: 'loadMore', label: '➡️ Load more' }]));
+    replies.push(reply(donorRequestsText.morePrompt, [{ value: 'loadMore', label: donorRequestsText.loadMoreLabel }]));
   } else {
     conversation.pendingListType = null;
     conversation.pendingListOffset = 0;
@@ -1218,16 +1211,16 @@ async function showSearchesPage(conversation, offset) {
 async function showRequestsPage(conversation, offset) {
   const parent = await accountService.findParent(conversation.channel, conversation.externalUserId);
   const list = parent ? await donorRequestService.listReceivedForOwner(parent._id) : [];
-  if (list.length === 0) return [reply("You haven't been asked to help with any donor requests yet.")];
+  if (list.length === 0) return [reply(donorRequestsText.noRequests)];
 
   const page = list.slice(offset, offset + LIST_PAGE_SIZE);
   const replies = page.map(formatRequestItem);
-  if (offset === 0) replies.unshift(reply(`Your donor requests (${list.length}):`));
+  if (offset === 0) replies.unshift(reply(donorRequestsText.requestsHeading(list)));
 
   if (offset + LIST_PAGE_SIZE < list.length) {
     conversation.pendingListType = 'receivedRequests';
     conversation.pendingListOffset = offset + LIST_PAGE_SIZE;
-    replies.push(reply('Want to see more?', [{ value: 'loadMore', label: '➡️ Load more' }]));
+    replies.push(reply(donorRequestsText.morePrompt, [{ value: 'loadMore', label: donorRequestsText.loadMoreLabel }]));
   } else {
     conversation.pendingListType = null;
     conversation.pendingListOffset = 0;
@@ -1250,13 +1243,13 @@ async function resolveDonorAcceptPetSelection(conversation, input) {
     conversation.pendingAction = null;
     conversation.pendingPetIds = [];
     conversation.pendingDonorAcceptRequestId = null;
-    return withNextPendingAsk(conversation, [reply('Okay, cancelled — that request is still waiting if you change your mind.')]);
+    return withNextPendingAsk(conversation, [reply(donorRequestsText.selectionCancelled)]);
   }
 
   const petId = matchPendingPetId(conversation, input);
   if (!petId) {
     const pets = await Pet.find({ _id: { $in: conversation.pendingPetIds || [] } }).sort({ createdAt: 1 });
-    return [donorPetPrompt(pets, "Sorry, I didn't catch which pet.")];
+    return [donorPetPrompt(pets, donorRequestsText.invalidPetSelection)];
   }
 
   const requestId = conversation.pendingDonorAcceptRequestId;
@@ -1268,12 +1261,12 @@ async function resolveDonorAcceptPetSelection(conversation, input) {
   const pet = await Pet.findById(petId);
   const parent = await accountService.findParent(conversation.channel, conversation.externalUserId);
   if (!request || request.phase === 'stopped' || !pet || !parent) {
-    return withNextPendingAsk(conversation, [reply("That request isn't active anymore — thanks anyway! 🐾")]);
+    return withNextPendingAsk(conversation, [reply(donorRequestsText.inactiveRequest)]);
   }
 
   await donorRequestService.recordDonorResponse(request, parent._id, { accepted: true, petId: pet._id });
   return withNextPendingAsk(conversation, [
-    reply(`Thank you 🐾 We've shared ${pet.name || 'your pet'}'s details with the searcher — they'll reach out directly.`),
+    reply(donorRequestsText.petAccepted(pet)),
   ]);
 }
 
@@ -1288,24 +1281,24 @@ async function resolveDonorAcceptPetSelection(conversation, input) {
 async function resolveUnlimitedConfirm(conversation, input) {
   const result = stepTypes.validators.confirm(input, { optionsOverride: donorRequestService.UNLIMITED_CONFIRM_OPTIONS });
   if (!result.valid) {
-    return [reply('Want us to keep looking with no distance limit?', donorRequestService.UNLIMITED_CONFIRM_OPTIONS)];
+    return [reply(donorRequestsText.unlimitedPrompt, donorRequestService.UNLIMITED_CONFIRM_OPTIONS)];
   }
 
   const requestId = conversation.pendingUnlimitedConfirmRequestId;
   conversation.pendingUnlimitedConfirmRequestId = null;
 
   const request = await DonorRequest.findById(requestId);
-  if (!request) return [reply("That search isn't active anymore.")];
+  if (!request) return [reply(donorRequestsText.inactiveSearch)];
 
   if (result.value) {
     request.phase = 'unlimited';
     await request.save();
     await donorRequestService.notifyNewDonorsInRadius(request);
-    return [reply("Expanding the search to an unlimited range 🐾 We'll let you know the moment someone says yes.")];
+    return [reply(donorRequestsText.searchExpanded)];
   }
 
   await donorRequestService.stopRequest(request);
-  return [reply('No problem — search stopped. Say "find a pet blood donor" any time to start a new one.')];
+  return [reply(donorRequestsText.searchDeclined)];
 }
 
 /**
@@ -1350,14 +1343,14 @@ async function handle(normalized) {
     const parent = await accountService.findParent(channel, externalUserId);
     replies = parent
       ? await stopSearchById(conversation, parent, payload.slice('stopSearch:'.length))
-      : [reply("We couldn't find a profile for you yet.")];
+      : [reply(sharedText.profileNotFound)];
   } else if (typeof payload === 'string' && (payload.startsWith('acceptRequest:') || payload.startsWith('declineRequest:'))) {
     const accepted = payload.startsWith('acceptRequest:');
     const requestId = payload.slice(payload.indexOf(':') + 1);
     const parent = await accountService.findParent(channel, externalUserId);
     replies = parent
       ? await respondToDonorRequestId(conversation, parent, requestId, accepted)
-      : [reply("We couldn't find a profile for you yet.")];
+      : [reply(sharedText.profileNotFound)];
   } else if (typeof payload === 'string' && payload.startsWith(VIEW_DOC_PREFIX)) {
     replies = await openDocument(conversation, payload);
   } else if (typeof payload === 'string' && payload.startsWith(VIEW_DOCS_PAGE_PREFIX)) {
@@ -1398,7 +1391,7 @@ async function handle(normalized) {
         await persistRegisteredDonor(conversation, resolveRegisterDonorAnswers(answers));
         replies = [
           reply(
-            "Welcome to the pack. 🐾\nYour pet is now listed as a Bloodhound donor.\nIf they're a match for a pet in need, their human will be able to contact you directly.\nThank you for being part of a community that shows up for each other.\n\nSay \"my requests\" any time to see who's asked for their help."
+            registerDonorText.completionMessage
           ),
         ];
       } else if (result.flow === 'findDonor') {

@@ -1,3 +1,4 @@
+const whatsappText = require('../flowText/whatsapp');
 const ChannelAdapter = require('./adapterInterface');
 const { whatsapp } = require('../config/env');
 const logger = require('../utils/logger');
@@ -28,19 +29,19 @@ function interactiveText(message) {
   const labels = new Set(message.options.flatMap((opt) =>
     [opt.label, opt.shortLabel].filter(Boolean).map(normalize)));
   return message.text.split('\n').flatMap((line) => {
-    if (line.startsWith('Please choose one of:')) return ['Please choose an option below.'];
+    if (line.startsWith('Please choose one of:')) return [whatsappText.chooseOptionPrompt];
     if (labels.has(normalize(line.replace(/^\s*\d+\.\s*/, '')))) return [];
     // Keep the address and consequences, without repeating the button labels.
-    if (line.startsWith('📍 Saved location — ')) return [line.replace('📍 Saved location — ', 'Current address: ')];
+    if (line.startsWith('📍 Saved location — ')) return [line.replace('📍 Saved location — ', whatsappText.currentAddressPrefix)];
     if (line === '🗺️ New location — this becomes the location on your profile too') {
-      return ['Choosing a different address will also update your profile.'];
+      return [whatsappText.profileAddressWillChange];
     }
     if (line === '🗺️ New location — just for this search, their profile stays as it is') {
-      return ['Your profile address will stay unchanged for this search.'];
+      return [whatsappText.profileAddressUnchanged];
     }
     if (line === 'Pick one below or reply with a number.') return [];
     return [line];
-  }).join('\n').replace(/\n{3,}/g, '\n\n').trim() || 'Please choose an option below.';
+  }).join('\n').replace(/\n{3,}/g, '\n\n').trim() || whatsappText.chooseOptionPrompt;
 }
 
 const INLINE_IMAGE_TYPES = ['image/jpeg', 'image/png'];
@@ -102,7 +103,7 @@ function buildOutgoingBody(externalUserId, message) {
       type: 'list',
       body: { text },
       action: {
-        button: (message.listButton || 'Choose an option').slice(0, 20),
+        button: (message.listButton || whatsappText.listButton).slice(0, 20),
         sections: [
           {
             rows: options.slice(0, MAX_LIST_ROWS).map((opt) => ({

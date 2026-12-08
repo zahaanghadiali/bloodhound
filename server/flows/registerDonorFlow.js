@@ -1,14 +1,15 @@
+const registerDonorText = require('../flowText/registerDonor');
 const otpService = require('../services/otpService');
 const { maskPhone, maskEmail } = require('../utils/mask');
 
 const SPECIES_OPTIONS = [
-  { value: 'dog', label: '🐶 Dog', keywords: ['dog'] },
-  { value: 'cat', label: '🐱 Cat', keywords: ['cat'] },
+  { value: 'dog', label: registerDonorText.dogLabel, keywords: ['dog'] },
+  { value: 'cat', label: registerDonorText.catLabel, keywords: ['cat'] },
 ];
 
 const SEX_OPTIONS = [
-  { value: 'male', label: '♂️ Male', keywords: ['male', 'boy'] },
-  { value: 'female', label: '♀️ Female', keywords: ['female', 'girl'] },
+  { value: 'male', label: registerDonorText.maleLabel, keywords: ['male', 'boy'] },
+  { value: 'female', label: registerDonorText.femaleLabel, keywords: ['female', 'girl'] },
 ];
 
 const OWNER_STEPS = [
@@ -37,93 +38,93 @@ const steps = [
     id: 'species',
     type: 'choice',
     options: SPECIES_OPTIONS,
-    prompt: () => 'First things first… who are we saying hello to?\n🐶 Dog\n🐱 Cat',
+    prompt: () => registerDonorText.speciesPrompt,
     next: () => 'sex',
   },
   {
     id: 'sex',
     type: 'choice',
     options: SEX_OPTIONS,
-    prompt: () => "Boy or girl?\n♂️ Male\n♀️ Female",
+    prompt: () => registerDonorText.sexPrompt,
     next: () => 'name',
   },
   {
     id: 'name',
     type: 'text',
-    prompt: () => "And what's this good boy/girl's name? ❤️",
+    prompt: () => registerDonorText.namePrompt,
     next: () => 'photo',
   },
   {
     id: 'photo',
     type: 'photo',
-    prompt: () => 'Got a photo of them? 📸 It\'s optional — attach one, or type "skip" to use a paw icon instead.',
+    prompt: () => registerDonorText.photoPrompt,
     next: () => 'dob',
   },
   {
     id: 'dob',
     type: 'date',
-    prompt: () => "When's their birthday? 🎂",
+    prompt: () => registerDonorText.dobPrompt,
     next: () => 'weight',
   },
   {
     id: 'weight',
     type: 'number',
-    prompt: () => 'How much do they weigh? ⚖️ (in kg)',
+    prompt: () => registerDonorText.weightPrompt,
     next: () => 'breed',
   },
   {
     id: 'breed',
     type: 'text',
-    prompt: () => "What's their breed? 🧬",
+    prompt: () => registerDonorText.breedPrompt,
     next: () => 'bloodTypeKnown',
   },
   {
     id: 'bloodTypeKnown',
     type: 'confirm',
-    prompt: () => 'Do you know their blood type? 🩸\n✅ Yes\n❌ No',
+    prompt: () => registerDonorText.bloodTypeKnownPrompt,
     next: (answers) => (answers.bloodTypeKnown ? 'bloodTypeValue' : 'vaccinated'),
   },
   {
     id: 'bloodTypeValue',
     type: 'text',
-    prompt: () => 'What blood type are they? (e.g. DEA 1.1)',
+    prompt: () => registerDonorText.bloodTypeValuePrompt,
     next: () => 'vaccinated',
   },
   {
     id: 'vaccinated',
     type: 'confirm',
     prompt: () =>
-      'Just a quick health check.\nIs your pet up to date with vaccinations, deworming and preventives?\n✅ Yes\n❌ No',
+      registerDonorText.vaccinatedPrompt,
     next: () => 'healthConditions',
   },
   {
     id: 'healthConditions',
     type: 'confirm',
-    prompt: () => 'Does your pet have any major health conditions?\n✅ No\n❌ Yes',
+    prompt: () => registerDonorText.healthConditionsPrompt,
     optionsOverride: [
-      { value: false, label: '✅ No', keywords: ['no', 'n'] },
-      { value: true, label: '❌ Yes', keywords: ['yes', 'y'] },
+      { value: false, label: registerDonorText.healthyLabel, keywords: ['no', 'n'] },
+      { value: true, label: registerDonorText.hasConditionsLabel, keywords: ['yes', 'y'] },
     ],
     next: (answers, conversation) => (answers.healthConditions ? 'healthConditionsNotes' : nextOwnerStep(null)(answers, conversation)),
   },
   {
     id: 'healthConditionsNotes',
     type: 'text',
-    prompt: () => 'Please briefly describe the condition(s), so we can pass this on to a potential match.',
+    prompt: () => registerDonorText.healthConditionsNotesPrompt,
     next: nextOwnerStep(null),
   },
   {
     id: 'parentName',
     type: 'text',
     section: 'petParent',
-    prompt: () => "Now, tell us about their favourite human.\nWhat's your name?",
+    prompt: () => registerDonorText.parentNamePrompt,
     next: nextOwnerStep('parentName'),
   },
   {
     id: 'parentPhone',
     type: 'phone',
     section: 'petParent',
-    prompt: () => 'Phone number, with country code (e.g. +91 98765 43210)? 📞',
+    prompt: () => registerDonorText.parentPhonePrompt,
     next: () => 'parentPhoneOtp',
   },
   {
@@ -140,17 +141,17 @@ const steps = [
         field: 'phone',
         target,
       });
-      const hint = devCode ? ` 🧪 Dev mode — your code is ${devCode}` : '';
-      return `We just texted a 6-digit code to ${maskPhone(target)}.${hint}`;
+      const hint = devCode ? registerDonorText.devCodeHint(devCode) : '';
+      return registerDonorText.phoneCodeSent(maskPhone, target, hint);
     },
-    prompt: () => 'Enter the code below, or type "resend" if it doesn\'t arrive.',
+    prompt: () => registerDonorText.otpPrompt,
     next: nextOwnerStep('parentPhone'),
   },
   {
     id: 'parentEmail',
     type: 'email',
     section: 'petParent',
-    prompt: () => 'Email ID?',
+    prompt: () => registerDonorText.parentEmailPrompt,
     next: () => 'parentEmailOtp',
   },
   {
@@ -167,10 +168,10 @@ const steps = [
         field: 'email',
         target,
       });
-      const hint = devCode ? ` 🧪 Dev mode — your code is ${devCode}` : '';
-      return `We just emailed a 6-digit code to ${maskEmail(target)}.${hint}`;
+      const hint = devCode ? registerDonorText.devCodeHint(devCode) : '';
+      return registerDonorText.emailCodeSent(maskEmail, target, hint);
     },
-    prompt: () => 'Enter the code below, or type "resend" if it doesn\'t arrive.',
+    prompt: () => registerDonorText.otpPrompt,
     next: nextOwnerStep('parentEmail'),
   },
   {
@@ -178,13 +179,11 @@ const steps = [
     type: 'choice',
     section: 'petParent',
     options: [
-      { value: 'saved', label: '📍 Saved location', keywords: ['saved', 'stored', 'current', 'same'] },
-      { value: 'new', label: '🗺️ New location', keywords: ['new', 'different', 'other', 'moved'] },
+      { value: 'saved', label: registerDonorText.savedLocationLabel, keywords: ['saved', 'stored', 'current', 'same'] },
+      { value: 'new', label: registerDonorText.newLocationLabel, keywords: ['new', 'different', 'other', 'moved'] },
     ],
     prompt: (answers) =>
-      `Last one — where do you and ${answers.name || 'your pet'} live?\n` +
-      `📍 Saved location — ${answers.savedLocation?.text || 'the one on your profile'}\n` +
-      '🗺️ New location — this becomes the location on your profile too',
+      registerDonorText.locationChoicePrompt(answers),
     next: nextOwnerStep('locationChoice'),
   },
   {
@@ -192,14 +191,14 @@ const steps = [
     type: 'location',
     section: 'petParent',
     requireCoordinates: true,
-    prompt: () => 'Where do you and your pet live? 📍\nShare your location, or pick your city from the list.',
+    prompt: () => registerDonorText.parentLocationPrompt,
     next: () => null,
   },
 ];
 
 module.exports = {
   id: 'registerDonor',
-  openingMessage: "Here's to pets helping pets\nLet's add yours to the Bloodhound pack. 🐾",
+  openingMessage: registerDonorText.openingMessage,
   steps,
   firstStepId: 'species',
 };

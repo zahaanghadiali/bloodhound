@@ -85,6 +85,24 @@ A location step accepts either free text (`"text":"Churchgate"`) or a real share
 
 Mid-flow, send `"back"` to redo the last answer, `"restart"` for the main menu, `"pause"`/`"resume"`/`"delete"` to manage an existing donor profile — these work at any step.
 
+## Editing chatbot messages
+
+All chatbot flow copy lives in [`server/flowText/`](server/flowText/):
+
+| File | Messages |
+| --- | --- |
+| `registerDonor.js` | Registration questions, buttons, and completion message |
+| `findDonor.js` | Donor search questions, locations, and radius options |
+| `medicalRecords.js` | Uploading/viewing records, phone verification, and file lists |
+| `donorRequests.js` | Donor notifications, accept/decline replies, search status, and search expansion |
+| `shared.js` | Welcome/menu, help, and profile pause/resume/delete replies |
+| `validation.js` | Invalid answers and OTP errors shared across flows |
+| `whatsapp.js` | WhatsApp-specific display wording |
+
+Edit the quoted text beside a named entry, such as `namePrompt` or `completionMessage`. `\n` adds a line break. Messages with changing details use functions and `${...}` placeholders; keep the names, parameters, and placeholders intact while editing the wording around them. These files only format text; flow routing, validation rules, and button values remain in the existing code.
+
+Button labels and any matching lines in prompts are separate entries, so update both when renaming an option. Command words mentioned in messages (such as `resend`, `skip`, and `done`) must still match the commands the bot accepts. WhatsApp has a few shorter variants in `whatsapp.js`; review those when changing location or choice prompts.
+
 ## Wiring up real channels later
 
 Fill in `WHATSAPP_*` / `INSTAGRAM_*` values in `.env.local` (access token, phone number ID, verify token, app secret for webhook signature validation). No code changes needed — the webhook route handlers already validate signatures when a secret is present, and the adapters already call the real Graph API endpoints.

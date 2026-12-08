@@ -1,3 +1,4 @@
+const donorRequestsText = require('../flowText/donorRequests');
 const DonorRequest = require('../models/DonorRequest');
 const Conversation = require('../models/Conversation');
 const PetParent = require('../models/PetParent');
@@ -6,13 +7,13 @@ const notificationService = require('./notificationService');
 const { donorRequest: config } = require('../config/env');
 
 const DONOR_RESPONSE_OPTIONS = [
-  { value: true, label: '✅ I can help', keywords: ['yes', 'y', 'accept', 'i can help', 'help'] },
-  { value: false, label: '🙅 Not this time', keywords: ['no', 'n', 'decline', 'not now', 'pass'] },
+  { value: true, label: donorRequestsText.acceptLabel, keywords: ['yes', 'y', 'accept', 'i can help', 'help'] },
+  { value: false, label: donorRequestsText.declineLabel, keywords: ['no', 'n', 'decline', 'not now', 'pass'] },
 ];
 
 const UNLIMITED_CONFIRM_OPTIONS = [
-  { value: true, label: '✅ Yes, keep looking', keywords: ['yes', 'y', 'unlimited', 'keep looking'] },
-  { value: false, label: '❌ No, stop searching', keywords: ['no', 'n', 'stop'] },
+  { value: true, label: donorRequestsText.continueSearchLabel, keywords: ['yes', 'y', 'unlimited', 'keep looking'] },
+  { value: false, label: donorRequestsText.stopSearchingLabel, keywords: ['no', 'n', 'stop'] },
 ];
 
 /**
@@ -21,7 +22,7 @@ const UNLIMITED_CONFIRM_OPTIONS = [
  * @return {string} A dog emoji for dogs, a cat emoji otherwise.
  */
 function speciesEmoji(species) {
-  return species === 'dog' ? '🐶' : '🐱';
+  return species === 'dog' ? donorRequestsText.dogEmoji : donorRequestsText.catEmoji;
 }
 
 /**
@@ -123,10 +124,7 @@ async function notifyNewDonorsInRadius(request) {
   if (owners.length === 0) return 0;
 
   const askText =
-    `🚨 ${searcher.name || 'A Bloodhound user'} nearby needs a ${request.species} blood donor` +
-    `${request.locationText ? ` (near ${request.locationText})` : ''}.\n` +
-    `👤 ${searcher.name || 'Unknown'}  📞 ${searcher.phone || 'N/A'}\n\n` +
-    `Can one of your pets help?`;
+    donorRequestsText.donorNotification(searcher, request);
 
   for (const owner of owners) {
     const conversation = await Conversation.findOne({ channel: owner.channel, externalUserId: owner.externalUserId });
@@ -170,11 +168,11 @@ async function createRequest({ searcherParentId, species, point, locationText, m
   });
 
   const notified = await notifyNewDonorsInRadius(request);
-  const area = locationText || 'your area';
+  const area = locationText || donorRequestsText.defaultArea;
   const reachedOut = notified > 0
-    ? `We've reached out to ${notified} donor${notified === 1 ? '' : 's'} within ${request.currentRadiusKm}km of ${area}.`
-    : `No donors within ${request.currentRadiusKm}km of ${area} yet — we'll widen the search automatically every ${config.expansionIntervalMinutes} minutes.`;
-  return `🐾 Search started. ${reachedOut}\nWe'll message you the moment someone says yes. Say "my searches" any time to check status, or "stop searching" to end it.`;
+    ? donorRequestsText.radiusDonorsNotified(notified, request, area)
+    : donorRequestsText.noRadiusDonors(request, area, config);
+  return donorRequestsText.searchStarted(reachedOut);
 }
 
 /**
@@ -199,9 +197,9 @@ async function createTextSearchRequest({ searcherParentId, species, locationText
 
   const notified = await notifyNewDonorsInRadius(request);
   const reachedOut = notified > 0
-    ? `We've reached out to ${notified} donor${notified === 1 ? '' : 's'} in ${locationText}.`
-    : `No donors in ${locationText} yet — we'll keep checking as new ones register.`;
-  return `🐾 Search started. ${reachedOut}\nWe'll message you the moment someone says yes. Say "my searches" any time to check status, or "stop searching" to end it.`;
+    ? donorRequestsText.textDonorsNotified(notified, locationText)
+    : donorRequestsText.noTextDonors(locationText);
+  return donorRequestsText.searchStarted(reachedOut);
 }
 
 /**
@@ -227,8 +225,7 @@ async function expandRequest(request) {
       }
       await notificationService.notify(searcher.channel, searcher.externalUserId, {
         text:
-          `We haven't found a donor within ${request.maxRadiusKm}km yet. ` +
-          `Want us to keep looking with no distance limit?`,
+          donorRequestsText.radiusLimitReached(request),
         options: UNLIMITED_CONFIRM_OPTIONS,
       });
     }
@@ -318,13 +315,10 @@ async function recordDonorResponse(request, ownerId, { accepted, petId }) {
       PetParent.findById(ownerId),
     ]);
     if (searcher) {
-      const bloodType = pet?.bloodType?.known ? ` 🩸 ${pet.bloodType.value}` : '';
+      const bloodType = pet?.bloodType?.known ? donorRequestsText.bloodTypeDetails(pet) : '';
       await notificationService.notify(searcher.channel, searcher.externalUserId, {
         text:
-          `🎉 Good news — a donor said yes!\n` +
-          `${pet?.name || 'Their pet'} ${speciesEmoji(pet?.species || request.species)}${bloodType}\n` +
-          `👤 ${owner?.name || 'Unknown'}  📞 ${owner?.phone || 'N/A'}\n\n` +
-          `We'll keep the search running for backups — say "stop searching" once you're sorted.`,
+          donorRequestsText.donorAcceptedNotification(pet, speciesEmoji, request, bloodType, owner),
       });
     }
   }

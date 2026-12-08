@@ -1,3 +1,4 @@
+const sharedText = require('../flowText/shared');
 const { getFlow, getStep } = require('../flows');
 const { validators, getOptions } = require('./stepTypes');
 
@@ -138,7 +139,7 @@ async function advance(conversation, input) {
  */
 async function back(conversation) {
   if (!conversation.flow || conversation.history.length === 0) {
-    return { ok: false, message: "You're already at the start of this section." };
+    return { ok: false, message: sharedText.alreadyAtStart };
   }
   const previousStepId = conversation.history.pop();
   conversation.answers.delete(previousStepId);
