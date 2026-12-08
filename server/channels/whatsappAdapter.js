@@ -22,16 +22,25 @@ function fitTitle(opt, max) {
   return title.length <= max ? title : `${title.slice(0, max - 1).trimEnd()}…`;
 }
 
-/**
- * Builds the grey second line of a list row: the option's own description, or
- * its full label when the title had to be shortened.
- * @param {{label: string, description: (string|undefined)}} opt Reply option.
- * @return {{description: (string|undefined)}} Object to spread into the row;
- *     empty when there is nothing to show.
- */
-function rowDescription(opt) {
-  const description = opt.description || (opt.label.length > MAX_ROW_TITLE ? opt.label : '');
-  return description ? { description: description.slice(0, 72) } : {};
+/** Remove duplicated option lists only from interactive WhatsApp messages. */
+function interactiveText(message) {
+  const normalize = (text) => text.replace(/[^\p{L}\p{N}\s]/gu, '').trim().toLowerCase();
+  const labels = new Set(message.options.flatMap((opt) =>
+    [opt.label, opt.shortLabel].filter(Boolean).map(normalize)));
+  return message.text.split('\n').flatMap((line) => {
+    if (line.startsWith('Please choose one of:')) return ['Please choose an option below.'];
+    if (labels.has(normalize(line.replace(/^\s*\d+\.\s*/, '')))) return [];
+    // Keep the address and consequences, without repeating the button labels.
+    if (line.startsWith('📍 Saved location — ')) return [line.replace('📍 Saved location — ', 'Current address: ')];
+    if (line === '🗺️ New location — this becomes the location on your profile too') {
+      return ['Choosing a different address will also update your profile.'];
+    }
+    if (line === '🗺️ New location — just for this search, their profile stays as it is') {
+      return ['Your profile address will stay unchanged for this search.'];
+    }
+    if (line === 'Pick one below or reply with a number.') return [];
+    return [line];
+  }).join('\n').replace(/\n{3,}/g, '\n\n').trim() || 'Please choose an option below.';
 }
 
 const INLINE_IMAGE_TYPES = ['image/jpeg', 'image/png'];
@@ -61,6 +70,8 @@ function buildOutgoingBody(externalUserId, message) {
     return { messaging_product: 'whatsapp', to: externalUserId, type: 'text', text: { body: message.text } };
   }
 
+  const text = interactiveText(message);
+
   if (options.length <= MAX_BUTTONS && message.optionsStyle !== 'list') {
     return {
       messaging_product: 'whatsapp',
@@ -68,7 +79,7 @@ function buildOutgoingBody(externalUserId, message) {
       type: 'interactive',
       interactive: {
         type: 'button',
-        body: { text: message.text },
+        body: { text },
         action: {
           buttons: options.map((opt) => ({
             type: 'reply',
@@ -89,7 +100,7 @@ function buildOutgoingBody(externalUserId, message) {
     type: 'interactive',
     interactive: {
       type: 'list',
-      body: { text: message.text },
+      body: { text },
       action: {
         button: (message.listButton || 'Choose an option').slice(0, 20),
         sections: [
@@ -97,7 +108,6 @@ function buildOutgoingBody(externalUserId, message) {
             rows: options.slice(0, MAX_LIST_ROWS).map((opt) => ({
               id: String(opt.value),
               title: fitTitle(opt, MAX_ROW_TITLE),
-              ...(message.hideOptionDescriptions ? {} : rowDescription(opt)),
             })),
           },
         ],
@@ -221,6 +231,18 @@ class WhatsAppAdapter extends ChannelAdapter {
   async send(externalUserId, message) {
     if (!whatsapp.accessToken || !whatsapp.phoneNumberId) {
       logger.warn('WhatsApp send skipped: no credentials configured yet', { externalUserId, message });
+      return;
+    }
+
+    // Send additional menus rather than hiding choices beyond Meta's row limit.
+    if (!message.media?.url && message.options?.length > MAX_LIST_ROWS) {
+      const text = interactiveText(message);
+      for (let offset = 0; offset < message.options.length; offset += MAX_LIST_ROWS) {
+        await postMessage(buildOutgoingBody(externalUserId, {
+          ...message, text, optionsStyle: 'list',
+          options: message.options.slice(offset, offset + MAX_LIST_ROWS),
+        }));
+      }
       return;
     }
 

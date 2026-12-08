@@ -66,7 +66,7 @@ test('WhatsApp intro and menu rows are clean; website keeps its text', async () 
     assert.equal(body.interactive.action.button, 'Choose an option');
     assert.ok(body.interactive.action.sections[0].rows.every(row => !('description' in row)));
     await whatsapp.send('test-user', { text: 'Records', optionsStyle: 'list', options: [{ value: 'record', label: 'Record', description: 'Verified · today' }] });
-    assert.equal(body.interactive.action.sections[0].rows[0].description, 'Verified · today');
+    assert.ok(!('description' in body.interactive.action.sections[0].rows[0]));
   } finally { global.fetch = originalFetch; }
   setup('mock');
   const web = await incoming('hi');
